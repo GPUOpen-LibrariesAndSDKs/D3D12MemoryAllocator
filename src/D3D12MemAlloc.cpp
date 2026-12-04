@@ -6461,7 +6461,13 @@ HRESULT AllocatorPimpl::Init(const ALLOCATOR_DESC& desc)
     ID3D12DeviceConfiguration* deviceConfiguration = NULL;
     if (SUCCEEDED(m_Device->QueryInterface(D3D12MA_IID_PPV_ARGS(&deviceConfiguration))))
     {
+#if defined(_MSC_VER) || !defined(_WIN32)
         m_SDKVersion = deviceConfiguration->GetDesc().SDKVersion;
+#else
+        D3D12_DEVICE_CONFIGURATION_DESC configurationDesc = {};
+        deviceConfiguration->GetDesc(&configurationDesc);
+        m_SDKVersion = configurationDesc.SDKVersion;
+#endif
         deviceConfiguration->Release();
     }
 #endif // #ifdef __ID3D12DeviceConfiguration_INTERFACE_DEFINED__
