@@ -1,4 +1,4 @@
-# 3.3.1 (TBD)
+# 3.3.1 (2026-12-07)
 
 - Fixed compilation failure on MinGW on a call to `ID3D12DeviceConfiguration::GetDesc`.
 - Fixed a bug in statistics calculation of virtual blocks (#105, #106).
