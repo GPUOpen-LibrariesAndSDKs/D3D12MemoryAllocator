@@ -1,3 +1,8 @@
+# 3.3.1 (2026-12-07)
+
+- Fixed compilation failure on MinGW on a call to `ID3D12DeviceConfiguration::GetDesc`.
+- Fixed a bug in statistics calculation of virtual blocks (#105, #106).
+
 # 3.3.0 (2026-11-09)
 
 - Added support for the new Agility SDK to 1.620.1 / 1.722.0-preview.

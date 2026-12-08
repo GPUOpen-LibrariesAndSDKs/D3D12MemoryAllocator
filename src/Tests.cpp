@@ -235,7 +235,7 @@ static void FillAllocationsDataGPU(const TestContext& ctx, const ComPtr<D3D12MA:
     std::for_each(allocs, allocs + allocCount, [&](const ComPtr<D3D12MA::Allocation>& alloc)
         {
             // Copy only buffers for now
-            D3D12_RESOURCE_DESC resDesc = alloc->GetResource()->GetDesc();
+            D3D12_RESOURCE_DESC resDesc = GetResourceDesc(alloc->GetResource());
             if (resDesc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
             {
                 // Fix for D3D12 ERROR: ID3D12Device::CreatePlacedResource: D3D12_RESOURCE_DESC::Alignment is invalid. The value is 8. When D3D12_RESOURCE_DESC::Flag bit for D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT is set, Alignment must be 0. [ STATE_CREATION ERROR #721: CREATERESOURCE_INVALIDALIGNMENT]
@@ -332,7 +332,7 @@ static void ValidateAllocationsDataGPU(const TestContext& ctx, const ComPtr<D3D1
     std::for_each(allocs, allocs + allocCount, [&](const ComPtr<D3D12MA::Allocation>& alloc)
         {
             // Check only buffers for now
-            D3D12_RESOURCE_DESC resDesc = alloc->GetResource()->GetDesc();
+            D3D12_RESOURCE_DESC resDesc = GetResourceDesc(alloc->GetResource());
             if (resDesc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
             {
                 // Fix for D3D12 ERROR: ID3D12Device::CreatePlacedResource: D3D12_RESOURCE_DESC::Alignment is invalid. The value is 8. When D3D12_RESOURCE_DESC::Flag bit for D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT is set, Alignment must be 0. [ STATE_CREATION ERROR #721: CREATERESOURCE_INVALIDALIGNMENT]
@@ -355,7 +355,7 @@ static void ValidateAllocationsDataGPU(const TestContext& ctx, const ComPtr<D3D1
     cl->ResourceBarrier(static_cast<UINT>(resCount), barriers.data());
     for (size_t i = 0, j = 0; i < resCount; ++j)
     {
-        if (allocs[j]->GetResource()->GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
+        if (GetResourceDesc(allocs[j]->GetResource()).Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
         {
             cl->CopyResource(downloadAllocs.at(i)->GetResource(), allocs[j]->GetResource());
             barriers.at(i).Transition.StateAfter = barriers.at(i).Transition.StateBefore;
@@ -371,7 +371,7 @@ static void ValidateAllocationsDataGPU(const TestContext& ctx, const ComPtr<D3D1
         D3D12_RANGE range = {};
         void* ptr;
         CHECK_HR(alloc->GetResource()->Map(0, &range, &ptr));
-        CHECK_BOOL(ValidateData(ptr, alloc->GetResource()->GetDesc().Width, seed));
+        CHECK_BOOL(ValidateData(ptr, GetResourceDesc(alloc->GetResource()).Width, seed));
         alloc->GetResource()->Unmap(0, nullptr);
     }
 }
@@ -404,7 +404,7 @@ static void ValidatePlacedSmallMsaaTextureAllocation(const TestContext& ctx,
     CHECK_BOOL(alloc != nullptr);
     CHECK_BOOL(alloc->GetResource() != nullptr);
     CHECK_BOOL(alloc->GetHeap() != nullptr);
-    D3D12_RESOURCE_DESC desc = alloc->GetResource()->GetDesc();
+    D3D12_RESOURCE_DESC desc = GetResourceDesc(alloc->GetResource());
     if ((desc.Flags & D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT_COPY) != 0)
     {
         // Tight alignment may be smaller than the traditional small-MSAA alignment, e.g. on WARP.
@@ -415,7 +415,7 @@ static void ValidatePlacedSmallMsaaTextureAllocation(const TestContext& ctx,
     }
     CHECK_BOOL(alloc->GetAlignment() == expectedAlignment);
     CHECK_BOOL(alloc->GetOffset() % expectedAlignment == 0);
-    CHECK_BOOL(alloc->GetHeap()->GetDesc().Alignment == D3D12_DEFAULT_MSAA_RESOURCE_PLACEMENT_ALIGNMENT);
+    CHECK_BOOL(GetHeapDesc(alloc->GetHeap()).Alignment == D3D12_DEFAULT_MSAA_RESOURCE_PLACEMENT_ALIGNMENT);
 }
 
 
@@ -1839,7 +1839,7 @@ static void TestAllocateMemorySmallAlignment(const TestContext& ctx)
                 CHECK_BOOL(alloc->GetOffset() == 0);
                 CHECK_BOOL(alloc->GetSize() == allocInfo.SizeInBytes);
                 CHECK_BOOL(alloc->GetAlignment() == allocInfo.Alignment);
-                const D3D12_HEAP_DESC heapDesc = alloc->GetHeap()->GetDesc();
+                const D3D12_HEAP_DESC heapDesc = GetHeapDesc(alloc->GetHeap());
                 CHECK_BOOL(heapDesc.Alignment == testCase.ExpectedHeapAlignment);
                 CHECK_BOOL(heapDesc.SizeInBytes >= allocInfo.SizeInBytes);
             }
@@ -4140,6 +4140,40 @@ static void TestVirtualBlocks(const TestContext& ctx)
     block->FreeAllocation(alloc2);
 }
 
+static void TestVirtualBlocksLinearNullPrivateData(const TestContext& ctx)
+{
+    wprintf(L"Test linear virtual block statistics with null private data\n");
+
+    using namespace D3D12MA;
+
+    ComPtr<VirtualBlock> block;
+    const CVIRTUAL_BLOCK_DESC blockDesc{ 100, VIRTUAL_BLOCK_FLAG_ALGORITHM_LINEAR, ctx.allocationCallbacks };
+    CHECK_HR(CreateVirtualBlock(&blockDesc, &block));
+
+    VIRTUAL_ALLOCATION_DESC allocDesc = {};
+    allocDesc.Size = 10;
+    VirtualAllocation allocation;
+    CHECK_HR(block->Allocate(&allocDesc, &allocation, nullptr));
+
+    Statistics stats = {};
+    block->GetStatistics(&stats);
+    DetailedStatistics detailedStats = {};
+    block->CalculateStatistics(&detailedStats);
+
+    WCHAR* json = nullptr;
+    block->BuildStatsString(&json);
+    const std::wstring statsString(json);
+    block->FreeStatsString(json);
+    block->FreeAllocation(allocation);
+
+    CHECK_BOOL(stats.AllocationCount == 1);
+    CHECK_BOOL(stats.AllocationBytes == allocDesc.Size);
+    CHECK_BOOL(detailedStats.Stats.AllocationCount == stats.AllocationCount);
+    CHECK_BOOL(detailedStats.Stats.AllocationBytes == stats.AllocationBytes);
+    CHECK_BOOL(statsString.find(L"{\"Offset\": 0, \"Size\": 10}") != std::wstring::npos);
+    CHECK_BOOL(statsString.find(L"{\"Offset\": 10, \"Type\": \"FREE\", \"Size\": 90}") != std::wstring::npos);
+}
+
 static void TestVirtualBlocksAlgorithms(const TestContext& ctx)
 {
     wprintf(L"Test virtual blocks algorithms\n");
@@ -4393,9 +4427,9 @@ static void ProcessDefragmentationPass(const TestContext& ctx, D3D12MA::DEFRAGME
     {
         if (stepInfo.pMoves[i].Operation == D3D12MA::DEFRAGMENTATION_MOVE_OPERATION_COPY)
         {
-            const bool isDefaultHeap = stepInfo.pMoves[i].pSrcAllocation->GetHeap()->GetDesc().Properties.Type == D3D12_HEAP_TYPE_DEFAULT;
+            const bool isDefaultHeap = GetHeapDesc(stepInfo.pMoves[i].pSrcAllocation->GetHeap()).Properties.Type == D3D12_HEAP_TYPE_DEFAULT;
             // Create new resource
-            D3D12_RESOURCE_DESC desc = stepInfo.pMoves[i].pSrcAllocation->GetResource()->GetDesc();
+            D3D12_RESOURCE_DESC desc = GetResourceDesc(stepInfo.pMoves[i].pSrcAllocation->GetResource());
 
             // Fix for D3D12 ERROR: ID3D12Device::CreatePlacedResource: D3D12_RESOURCE_DESC::Alignment is invalid. The value is 8. When D3D12_RESOURCE_DESC::Flag bit for D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT is set, Alignment must be 0. [ STATE_CREATION ERROR #721: CREATERESOURCE_INVALIDALIGNMENT]
             if ((desc.Flags & D3D12_RESOURCE_FLAG_USE_TIGHT_ALIGNMENT_COPY) != 0)
@@ -4445,7 +4479,7 @@ static void ProcessDefragmentationPass(const TestContext& ctx, D3D12MA::DEFRAGME
                 ID3D12Resource* dstRes = stepInfo.pMoves[i].pDstTmpAllocation->GetResource();
                 ID3D12Resource* srcRes = stepInfo.pMoves[i].pSrcAllocation->GetResource();
 
-                if (stepInfo.pMoves[i].pDstTmpAllocation->GetHeap()->GetDesc().Properties.Type == D3D12_HEAP_TYPE_DEFAULT)
+                if (GetHeapDesc(stepInfo.pMoves[i].pDstTmpAllocation->GetHeap()).Properties.Type == D3D12_HEAP_TYPE_DEFAULT)
                 {
                     cl->CopyResource(dstRes, srcRes);
                 }
@@ -5260,6 +5294,7 @@ void TestDefragmentationIncrementalComplex(const TestContext& ctx)
 static void TestGroupVirtual(const TestContext& ctx)
 {
     TestVirtualBlocks(ctx);
+    TestVirtualBlocksLinearNullPrivateData(ctx);
     TestVirtualBlocksAlgorithms(ctx);
     TestVirtualBlocksAlgorithmsBenchmark(ctx);
 }

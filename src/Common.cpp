@@ -22,6 +22,27 @@
 
 #include "Common.h"
 
+// D3D12 headers expose the struct return as an explicit pointer on non-MSVC Windows.
+D3D12_RESOURCE_DESC GetResourceDesc(ID3D12Resource* resource)
+{
+#if defined(_MSC_VER) || !defined(_WIN32)
+    return resource->GetDesc();
+#else
+    D3D12_RESOURCE_DESC desc;
+    return *resource->GetDesc(&desc);
+#endif
+}
+
+D3D12_HEAP_DESC GetHeapDesc(ID3D12Heap* heap)
+{
+#if defined(_MSC_VER) || !defined(_WIN32)
+    return heap->GetDesc();
+#else
+    D3D12_HEAP_DESC desc;
+    return *heap->GetDesc(&desc);
+#endif
+}
+
 void DeviceFeatureSupport::Init(ID3D12Device* device)
 {
     assert(device != nullptr);
@@ -34,7 +55,13 @@ void DeviceFeatureSupport::Init(ID3D12Device* device)
     ComPtr<ID3D12DeviceConfiguration> deviceConfiguration;
     if (SUCCEEDED(device->QueryInterface(IID_PPV_ARGS(&deviceConfiguration))))
     {
+#if defined(_MSC_VER) || !defined(_WIN32)
         m_SDKVersion = deviceConfiguration->GetDesc().SDKVersion;
+#else
+        D3D12_DEVICE_CONFIGURATION_DESC configurationDesc = {};
+        deviceConfiguration->GetDesc(&configurationDesc);
+        m_SDKVersion = configurationDesc.SDKVersion;
+#endif
     }
 #endif
 #endif
